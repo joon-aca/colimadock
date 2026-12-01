@@ -10,6 +10,8 @@ ColimaDock is a macOS menu bar app for Docker containers running in Colima. See 
 
 GitHub release builds are signed, notarized, and work on Apple Silicon and Intel Macs.
 
+To have ColimaDock start when you sign in, choose **Settings → Open at Login** from its menu. This is off by default. If macOS needs your approval, choose **Approve in System Settings…** from the same submenu.
+
 ## Manage containers on this Mac
 
 Install [Colima](https://github.com/abiosoft/colima) and the Docker CLI on this Mac. Under **This Mac**, ColimaDock groups containers by their Colima Docker profile. Open a container’s submenu to see its status and published ports or to start or stop it. Running containers in the default profile also show CPU and memory snapshots.
