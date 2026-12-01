@@ -14,6 +14,7 @@ final class LocalVMControlsTests: XCTestCase {
         private var actionDelay: Duration?
         private var actionTakesEffect = true
         private var containersOutput = ""
+        private var dockerExitCode: Int32 = 0
         private(set) var actions: [[String]] = []
         private(set) var dockerQueries = 0
         private(set) var lsQueries = 0
@@ -31,7 +32,11 @@ final class LocalVMControlsTests: XCTestCase {
             actionExitCode = exitCode
             actionOutput = output
         }
-        func setContainersOutput(_ output: String) { containersOutput = output }
+        func setContainersOutput(_ output: String, exitCode: Int32 = 0) {
+            containersOutput = output
+            dockerExitCode = exitCode
+        }
+        func setActionDelay(_ delay: Duration) { actionDelay = delay }
         /// A slow action that exits 0 but leaves the VM where it was, as a wedged Colima can.
         func setActionStalls(for delay: Duration) {
             actionDelay = delay
@@ -43,6 +48,8 @@ final class LocalVMControlsTests: XCTestCase {
             switch arguments.first {
             case "ls":
                 lsQueries += 1
+                let status = status
+                let lsExitCode = lsExitCode
                 if let lsDelay { try? await Task.sleep(for: lsDelay) }
                 guard lsExitCode == 0 else {
                     return .init(output: "colima unavailable", exitCode: lsExitCode)
@@ -59,7 +66,10 @@ final class LocalVMControlsTests: XCTestCase {
                 return .init(output: actionOutput, exitCode: actionExitCode)
             case "--host":
                 dockerQueries += 1
-                return .init(output: containersOutput, exitCode: 0)
+                if arguments.dropFirst(2).first != "ps", let actionDelay {
+                    try? await Task.sleep(for: actionDelay)
+                }
+                return .init(output: containersOutput, exitCode: dockerExitCode)
             default:
                 return .init(output: "Unexpected command", exitCode: 1)
             }
@@ -126,6 +136,38 @@ final class LocalVMControlsTests: XCTestCase {
         let section = NSMenu()
         AppDelegate().addLocalProfile(runtime, to: section)
         XCTAssertNotNil(section.item(withTitle: "● web"))
+    }
+
+    @MainActor
+    func testContainerActionExplainsWhyVMStopIsUnavailable() async throws {
+        let fixture = ColimaFixture(profile: "profile", containerRuntime: "docker")
+        await fixture.setContainersOutput(#"{"ID":"abc123456789","Names":"web","State":"running","Status":"Up"}"#)
+        await fixture.setActionDelay(.milliseconds(50))
+        let runtime = ColimaRuntime(profile: "profile", runner: { command, _, _ in await fixture.run(command) })
+        defer { runtime.stopRefreshing() }
+        try await waitFor { runtime.canStopVM }
+
+        runtime.stopContainer(id: "abc123456789")
+        let controls = try XCTUnwrap(AppDelegate().localVMMenuItem(for: runtime).submenu)
+        XCTAssertNil(controls.item(withTitle: "Stop profile VM"))
+        XCTAssertNotNil(controls.item(withTitle: "Waiting for container action…"))
+        try await waitFor { runtime.canStopVM }
+    }
+
+    @MainActor
+    func testVMTransitionTakesPriorityOverPreviousInventoryError() async throws {
+        let fixture = ColimaFixture(profile: "profile", containerRuntime: "docker")
+        await fixture.setContainersOutput("Docker unavailable", exitCode: 1)
+        let runtime = ColimaRuntime(profile: "profile", runner: { command, _, _ in await fixture.run(command) })
+        defer { runtime.stopRefreshing() }
+        try await waitFor { runtime.lastError == "Docker unavailable" }
+
+        runtime.stopVM()
+        let section = NSMenu()
+        AppDelegate().addLocalProfile(runtime, to: section)
+        XCTAssertNotNil(section.item(withTitle: "Stopping..."))
+        XCTAssertNil(section.item(withTitle: "Docker unavailable"))
+        try await waitFor { runtime.canStartVM }
     }
 
     @MainActor
@@ -229,14 +271,17 @@ final class LocalVMControlsTests: XCTestCase {
         defer { runtime.stopRefreshing() }
         try await waitFor { runtime.canStopVM }
 
-        // Start a slow refresh, then immediately invoke stopVM while that refresh is in flight.
-        await fixture.setLSDelay(.milliseconds(60))
+        // Capture a Running snapshot before Stop, then complete the poll while Stop is still in flight.
+        await fixture.setLSDelay(.milliseconds(40))
+        await fixture.setActionDelay(.milliseconds(160))
+        let beforePolls = await fixture.lsQueries
         runtime.refresh()
-        try await Task.sleep(for: .milliseconds(10))
+        try await waitFor { await fixture.lsQueries > beforePolls }
         runtime.stopVM()
         XCTAssertEqual(runtime.vm.status, .stopping)
 
-        // Wait past the slow refresh completion; status must end at .stopped, never revert to .running.
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(runtime.vm.status, .stopping)
         try await waitFor { runtime.canStartVM }
         XCTAssertEqual(runtime.vm.status, .stopped)
     }

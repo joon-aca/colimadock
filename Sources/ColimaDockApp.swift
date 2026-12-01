@@ -362,6 +362,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addDisabledItem("\(profile.profile) VM", to: menu)
         if profile.isLoading {
             addDisabledItem("Loading…", to: menu)
+        } else if profile.vm.status.isTransitioning {
+            addDisabledItem(profile.vm.status.displayName, to: menu)
         } else if let error = profile.lastError {
             addDisabledItem(shortError(error), to: menu, detail: error)
         } else if !profile.vm.status.isRunning {
@@ -507,7 +509,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addStartVMItems(to: submenu, for: runtime)
         }
         if !runtime.canStopVM && !runtime.canStartVM {
-            addDisabledItem(runtime.vm.status.displayName, to: submenu)
+            let status = runtime.isChangingContainers ? "Waiting for container action…" : runtime.vm.status.displayName
+            addDisabledItem(status, to: submenu)
         }
 
         let item = NSMenuItem(title: "VM Controls (\(runtime.profile))", action: nil, keyEquivalent: "")

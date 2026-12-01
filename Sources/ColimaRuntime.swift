@@ -222,12 +222,14 @@ final class ColimaRuntime: ObservableObject {
         vm.status.isTransitioning || containers.contains { $0.isTransitioning }
     }
 
+    var isChangingContainers: Bool { !transitioningContainers.isEmpty }
+
     var canStartVM: Bool {
         !isLoading && !isChangingVM && (profile == "default" ? vm.status.canAttemptStart : vm.status == .stopped)
     }
 
     var canStopVM: Bool {
-        !isLoading && !isChangingVM && isColimaAvailable && transitioningContainers.isEmpty
+        !isLoading && !isChangingVM && isColimaAvailable && !isChangingContainers
             && vm.status != .stopped && vm.status != .missing && !vm.status.isTransitioning
     }
 
