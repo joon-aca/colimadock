@@ -40,15 +40,7 @@ NOTES=$(awk -v v="$VERSION" '
 ' CHANGELOG.md)
 [ -n "$(echo "$NOTES" | tr -d '[:space:]')" ] || fail "CHANGELOG.md has no '## $VERSION' section"
 
-IDENTITIES=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p')
-if [ -n "${SIGN_IDENTITY:-}" ]; then
-    echo "$IDENTITIES" | grep -qxF "$SIGN_IDENTITY" || fail "SIGN_IDENTITY '$SIGN_IDENTITY' is not a valid identity in the keychain"
-else
-    [ -n "$IDENTITIES" ] || fail "no 'Developer ID Application' identity in the keychain"
-    [ "$(echo "$IDENTITIES" | wc -l | tr -d ' ')" = "1" ] || fail "several Developer ID identities; pick one with SIGN_IDENTITY=..."
-    SIGN_IDENTITY="$IDENTITIES"
-fi
-echo "Signing as: $SIGN_IDENTITY"
+Scripts/sign-app.sh --check
 
 if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
     fail "no notarytool credentials saved as '$NOTARY_PROFILE'. One-time setup (stores them in your keychain, not the repo):
@@ -63,8 +55,7 @@ UNIVERSAL=1 VERSION="$VERSION" ./build-app.sh
 [ "$(lipo -archs "$APP_BUNDLE/Contents/MacOS/$APP_NAME")" = "x86_64 arm64" ] || fail "binary is not universal"
 
 step "Signing with hardened runtime"
-codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
-codesign --verify --strict --verbose=2 "$APP_BUNDLE"
+Scripts/sign-app.sh
 
 step "Notarizing"
 rm -rf "$DIST_DIR" && mkdir -p "$DIST_DIR"

@@ -1,7 +1,8 @@
-.PHONY: help app run test release clean
+.PHONY: help app run install test release clean
 
 help:
 	@echo "make run                       build and launch ColimaDock.app"
+	@echo "make install                   signed build into /Applications, relaunched"
 	@echo "make release VERSION=x.y.z     signed + notarized GitHub release (needs a CHANGELOG entry)"
 	@echo ""
 	@echo "also: make test (debug and release), make app (build only), make clean"
@@ -20,6 +21,11 @@ run: app
 	-pkill -x ColimaDock
 	@while pgrep -x ColimaDock >/dev/null; do sleep 0.2; done
 	open ColimaDock.app
+
+# Signed like a release (minus notarization) so Open at Login behaves as it will for users.
+install: app
+	Scripts/sign-app.sh
+	Scripts/install-app.sh
 
 release: test
 	Scripts/release.sh "$(VERSION)"
