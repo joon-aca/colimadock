@@ -48,7 +48,8 @@ struct DockerRouter {
                 let socket = try await discoverSocket(using: host.ssh(status), timeout: 7)
                 var url = URLComponents()
                 url.scheme = "ssh"
-                url.host = host.alias
+                url.user = host.sshUser
+                url.host = host.sshHost
                 url.path = String(socket.dropFirst("unix://".count))
                 guard let endpoint = url.string else { throw Unavailable(reason: "Invalid SSH socket URL") }
                 let remote = Target(endpoint: endpoint, label: host.name, isRemote: true)

@@ -9,6 +9,14 @@ struct RemoteHost: Codable, Equatable {
     // Optional so existing saved connections still decode.
     let forwards: [LocalForward]?
 
+    static func splitAlias(_ alias: String) -> (user: String?, host: String) {
+        let target = alias.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        return target.count == 2 ? (target[0], target[1]) : (nil, target[0])
+    }
+
+    var sshUser: String? { Self.splitAlias(alias).user }
+    var sshHost: String { Self.splitAlias(alias).host }
+
     init?(name: String, alias: String, profile: String, forwards: [LocalForward] = []) {
         func valid(_ token: String, allowed: String, limit: Int) -> Bool {
             let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
@@ -17,10 +25,9 @@ struct RemoteHost: Codable, Equatable {
                 && token.unicodeScalars.allSatisfy(letters.union(CharacterSet(charactersIn: allowed)).contains)
         }
         // An SSH alias or hostname, optionally with the account to log in as: `worker@sparky-local`.
-        let target = alias.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        let user = target.count == 2 ? target[0] : nil
+        let (user, host) = Self.splitAlias(alias)
         guard !name.isEmpty, name.count <= 48, !name.containsControlCharacters,
-              valid(target[target.count - 1], allowed: ".-_", limit: 253), user.map({ valid($0, allowed: ".-_", limit: 32) }) ?? true,
+              valid(host, allowed: ".-_", limit: 253), user.map({ valid($0, allowed: ".-_", limit: 32) }) ?? true,
               valid(profile, allowed: "-_", limit: 64),
               forwards.allSatisfy({ $0.localPort >= 1024 && $0.remotePort > 0 }),
               Set(forwards.map(\.localPort)).count == forwards.count else { return nil }
