@@ -56,7 +56,7 @@ Development happens on this repository's `master`. Versions are annotated tags (
 Shipping takes two steps:
 
 1. `make release VERSION=x.y.z` builds a universal app, signs it with the Africa Code Academy Inc. Developer ID (team `99Q9DDS92L`), notarizes it, tags it, and publishes a GitHub release on this repository. It refuses to run without a clean, up-to-date `master`, a matching [changelog](CHANGELOG.md) entry, a single Developer ID identity (or `SIGN_IDENTITY`), the `aca-notary` notarytool keychain profile, and an authenticated `gh`.
-2. `make bless VERSION=x.y.z` publishes that version to users. It downloads the release, checks its checksum, version, and notarization, and republishes it on [beerbellypig/colimadock](https://github.com/beerbellypig/colimadock) as the latest release. The repository's `README.md` and `LICENSE` become `docs/guide.md` and `LICENSE` as of that tag. It is safe to re-run.
+2. `make bless VERSION=x.y.z` publishes that version to users. It downloads the release, checks its checksum, version, and notarization, and republishes it on [beerbellypig/colimadock](https://github.com/beerbellypig/colimadock) as the latest release. The repository's `README.md` becomes `docs/guide.md` as of that tag, and its `LICENSE` is that tag's MIT license with beerbellypig software as the copyright holder. It is safe to re-run.
 
 ## License
 

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copies a released ColimaDock version from joon-aca/colimadock to beerbellypig/colimadock:
 # the notarized zip, its checksum and release notes become a beerbellypig release, and the
-# user guide and license at that tag become the repository's README.md and LICENSE.
+# user guide and license at that tag become the repository's README.md and LICENSE, with
+# beerbellypig software as the license's copyright holder.
 #   Scripts/bless.sh 1.0.0         (normally via: make bless VERSION=1.0.0)
 #
 # Run it after make release has published the version on joon-aca. Safe to re-run: an
@@ -57,7 +58,11 @@ BRANCH="${BRANCH:-master}"
 git -C "$WORK/dist" checkout --quiet -B "$BRANCH"
 
 git show "$TAG:docs/guide.md" > "$WORK/dist/README.md"
-git show "$TAG:LICENSE" > "$WORK/dist/LICENSE"
+# Users get ColimaDock from beerbellypig software; the source repo's license names its author.
+git show "$TAG:LICENSE" \
+    | sed -E 's/^Copyright \(c\) ([0-9]{4}(-[0-9]{4})?) .*/Copyright (c) \1 beerbellypig software/' > "$WORK/dist/LICENSE"
+grep -qE '^Copyright \(c\) [0-9-]+ beerbellypig software$' "$WORK/dist/LICENSE" \
+    || fail "LICENSE at $TAG has no 'Copyright (c) <year> ...' line to credit beerbellypig software"
 git -C "$WORK/dist" add README.md LICENSE
 if git -C "$WORK/dist" diff --cached --quiet; then
     echo "README.md and LICENSE already match $TAG"
