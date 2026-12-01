@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import os
 import ServiceManagement
 
 // Plain AppKit, no SwiftUI `App`: a SwiftUI app whose only scene is `Settings`
@@ -203,7 +202,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let toggle = menu.items.first(where: { $0.action == #selector(toggleOpenAtLogin) }),
               let approval = menu.items.first(where: { $0.action == #selector(openLoginItemsSettings) }) else { return }
         let status = SMAppService.mainApp.status
-        Logger.loginItem.info("Open at Login shown as status \(String(describing: status), privacy: .public), bundle \(Bundle.main.bundlePath, privacy: .public)")
         switch status {
         case .enabled: toggle.state = .on
         case .requiresApproval: toggle.state = .mixed
@@ -214,13 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleOpenAtLogin() {
         let service = SMAppService.mainApp
-        let before = service.status
-        Logger.loginItem.info("Open at Login chosen; status before \(String(describing: before), privacy: .public)")
-        defer {
-            Logger.loginItem.info("Open at Login status after \(String(describing: service.status), privacy: .public)")
-        }
         do {
-            switch before {
+            switch service.status {
             case .enabled, .requiresApproval:
                 try service.unregister()
             default:
@@ -228,7 +221,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try service.register()
             }
         } catch {
-            Logger.loginItem.error("Open at Login change failed: \(String(describing: error), privacy: .public)")
             let alert = NSAlert(error: error)
             alert.messageText = "Couldn’t change Open at Login"
             NSApp.activate(ignoringOtherApps: true)
