@@ -671,12 +671,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func addRemoteHost() { editConnection(nil) }
 
     @objc private func editRemoteHost(_ sender: NSMenuItem) {
-        guard let remote = sender.representedObject as? RemoteColima, !remote.isActing else { return }
+        guard let remote = sender.representedObject as? RemoteColima,
+              remotes.contains(where: { $0 === remote }), !remote.isActing else { return }
         editConnection(remote)
     }
 
     @objc private func forgetRemoteHost(_ sender: NSMenuItem) {
-        guard let remote = sender.representedObject as? RemoteColima, !remote.isActing else { return }
+        guard let remote = sender.representedObject as? RemoteColima,
+              remotes.contains(where: { $0 === remote }), !remote.isActing else { return }
         removeRemote(remote)
         if DockerPreference(remote.host) == dockerPreference { setDockerPreference(nil) }
         saveRemotes()
@@ -721,19 +723,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 continue
             }
             if existing?.host == host { break }
+            let index = existing.flatMap { target in remotes.firstIndex(where: { $0 === target }) }
             if let existing {
                 if DockerPreference(existing.host) == dockerPreference { setDockerPreference(DockerPreference(host)) }
                 removeRemote(existing)
             }
-            addRemote(host)
+            addRemote(host, at: index)
             saveRemotes()
             break
         }
     }
 
-    private func addRemote(_ host: RemoteHost) {
+    private func addRemote(_ host: RemoteHost, at index: Int? = nil) {
         let remote = RemoteColima(host: host)
-        remotes.append(remote)
+        if let index, index <= remotes.count {
+            remotes.insert(remote, at: index)
+        } else {
+            remotes.append(remote)
+        }
         remoteObservers[ObjectIdentifier(remote)] = remote.objectWillChange
             .merge(with: remote.tunnel.objectWillChange)
             .sink { [weak self] _ in self?.requestMenuUpdate() }
