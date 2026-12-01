@@ -1,5 +1,6 @@
 #!/bin/bash
-# Cuts a signed, notarized ColimaDock release and publishes it to GitHub Releases.
+# Cuts a signed, notarized ColimaDock release and publishes it to GitHub Releases on joon-aca.
+# Scripts/bless.sh later copies a good one to beerbellypig/colimadock for users.
 #   Scripts/release.sh 0.1.0      (normally via: make release VERSION=0.1.0)
 #
 # Refuses to run from anything but a clean, pushed-or-pushable master with a CHANGELOG entry.

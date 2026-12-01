@@ -1,4 +1,4 @@
-# ColimaDock User Guide
+# ColimaDock
 
 ColimaDock is a macOS menu bar app for Docker containers running in Colima. See which containers are running, start and stop them, and check resource usage on this Mac or another Mac over SSH. ColimaDock can also make remote container services available on your own `localhost`.
 

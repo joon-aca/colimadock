@@ -44,15 +44,19 @@ You need macOS 13 or later and the Swift toolchain from Xcode or the Command Lin
 | `make run` | Test, build for this Mac, and launch, replacing a running ColimaDock |
 | `make install` | Test, build, sign with Developer ID, replace `/Applications/ColimaDock.app`, and relaunch |
 | `make test` | Debug and release test runs. A release-only miscompile once slipped past the debug tests |
-| `make release VERSION=x.y.z` | Universal build, sign, notarize, tag, and publish to GitHub Releases |
+| `make release VERSION=x.y.z` | Universal build, sign, notarize, tag, and publish a release on this repository |
+| `make bless VERSION=x.y.z` | Copy that release and the user guide to `beerbellypig/colimadock` |
 
 Use `make install` instead of `make run` to test anything that depends on where the app lives or how it's signed, such as Open at Login.
 
 ## Releases
 
-Development happens on this repository's `master`. Versions are annotated tags (`vX.Y.Z`) on the master commit. Feature work merges with `--no-ff`, and the tag goes on the merge commit.
+Development happens on this repository's `master`. Versions are annotated tags (`vX.Y.Z`) on the master commit. Feature work merges with `--no-ff`, and the tag goes on the merge commit. Try changes with `make install`. Each published build gets a new version, so a fix after 1.0.0 is 1.0.1.
 
-Release builds are signed with the Africa Code Academy Inc. Developer ID (team `99Q9DDS92L`) and notarized. `make release` refuses to run without a clean, up-to-date `master`, a matching [changelog](CHANGELOG.md) entry, a single Developer ID identity (or `SIGN_IDENTITY`), the `aca-notary` notarytool keychain profile, and an authenticated `gh`.
+Shipping takes two steps:
+
+1. `make release VERSION=x.y.z` builds a universal app, signs it with the Africa Code Academy Inc. Developer ID (team `99Q9DDS92L`), notarizes it, tags it, and publishes a GitHub release on this repository. It refuses to run without a clean, up-to-date `master`, a matching [changelog](CHANGELOG.md) entry, a single Developer ID identity (or `SIGN_IDENTITY`), the `aca-notary` notarytool keychain profile, and an authenticated `gh`.
+2. `make bless VERSION=x.y.z` publishes that version to users. It downloads the release, checks its checksum, version, and notarization, and republishes it on [beerbellypig/colimadock](https://github.com/beerbellypig/colimadock) as the latest release. The repository's `README.md` and `LICENSE` become `docs/guide.md` and `LICENSE` as of that tag. It is safe to re-run.
 
 ## License
 
