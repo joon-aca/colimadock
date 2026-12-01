@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Start or stop any discovered local Colima VM from its **VM Controls** menu, including profiles that use containerd or Incus. Starting a named profile preserves its saved settings and active Docker context.
+- Running local and remote VMs explicitly show **Running · No containers found** when their Docker inventory is empty.
+
 ## 0.5.0
 
 - Start, stop, or restart a saved remote Colima profile from the menu bar. Stop and Restart ask for confirmation and show the target Mac and profile.
