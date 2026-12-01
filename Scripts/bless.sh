@@ -12,7 +12,8 @@ set -euo pipefail
 
 APP_NAME="ColimaDock"
 SOURCE_REPO="joon-aca/colimadock"
-DIST_REPO="beerbellypig/colimadock"
+DIST_ACCOUNT="beerbellypig"
+DIST_REPO="$DIST_ACCOUNT/colimadock"
 DIST_HOMEPAGE="https://beerbellypig.com/colimadock"
 
 fail() { echo "✘ $*" >&2; exit 1; }
@@ -28,6 +29,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 step "Checking $TAG on $SOURCE_REPO"
 gh auth status >/dev/null 2>&1 || fail "gh is not logged in; run: gh auth login"
+# $DIST_REPO belongs to the $DIST_ACCOUNT account, which gh holds next to joon-aca. Its token
+# is used only for the beerbellypig steps below, so the active gh account never changes.
+DIST_TOKEN="$(gh auth token --user "$DIST_ACCOUNT" 2>/dev/null)" \
+    || fail "gh has no login for $DIST_ACCOUNT; run: gh auth login (as $DIST_ACCOUNT), then gh auth switch --user joon-aca"
 git fetch --quiet origin --tags
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || fail "no tag $TAG; run make release VERSION=$VERSION first"
 gh release view "$TAG" -R "$SOURCE_REPO" >/dev/null 2>&1 \
@@ -46,6 +51,8 @@ xcrun stapler validate "$APP"
 spctl --assess --type execute --verbose=2 "$APP"
 
 step "Updating the guide and license on $DIST_REPO"
+# gh is git's credential helper for github.com, so this covers the clone and push too.
+export GH_TOKEN="$DIST_TOKEN"
 if ! gh repo view "$DIST_REPO" >/dev/null 2>&1; then
     echo "$DIST_REPO does not exist yet; creating it (public)"
     gh repo create "$DIST_REPO" --public --disable-wiki \
