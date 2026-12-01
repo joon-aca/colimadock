@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+ColimaDock is now a beerbellypig app. Download it from [beerbellypig.com](https://beerbellypig.com/colimadock) or [GitHub](https://github.com/beerbellypig/colimadock/releases/latest).
+
+- **Open at Login:** choose **Settings → Open at Login** to start ColimaDock when you sign in. It's off by default. If macOS asks for approval, **Approve in System Settings…** appears in the same submenu.
+- **About ColimaDock** opens the ColimaDock page on beerbellypig.com, which links to the full user guide.
+- The bundle ID is now `com.beerbellypig.ColimaDock`. Saved remote connections and the Docker command preference from 0.6.1 or earlier don't carry over: add your remotes again after upgrading.
+
 ## 0.6.1
 
 - Local profiles using Docker with Kubernetes show their Docker containers again.
