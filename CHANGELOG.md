@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1
+
+- Local profiles using Docker with Kubernetes show their Docker containers again.
+- `ColimaDock docker` reaches remotes saved as `user@host`, including the Sparky preset. Before, it silently fell back to this Mac's Docker.
+- A local VM shown as **Broken** offers **Stop** to recover it. The default profile also keeps **Start**.
+- A failed local VM, container, or cleanup action shows its error as a ⚠︎ line next to the containers instead of hiding them, and it no longer disappears on the next poll. It clears when the VM reaches the requested state or when you choose **Refresh**. A start or stop that exits without changing the VM is reported as not confirmed.
+- Clearing stale disk locks or stopping leftover Colima processes can no longer overlap a VM start or stop.
+- Editing a remote connection keeps its place in the menu.
+
 ## 0.6.0
 
 - Start or stop any discovered local Colima VM from its **VM Controls** menu, including profiles that use containerd or Incus. Starting a named profile preserves its saved settings and active Docker context.

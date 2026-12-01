@@ -47,7 +47,7 @@ struct ColimaVM: Equatable {
     let memory: UInt64
     let disk: UInt64
 
-    var usesDocker: Bool { runtime == nil || runtime == "docker" }
+    var usesDocker: Bool { runtime == nil || runtime == "docker" || runtime == "docker+k3s" }
 
     var memoryFormatted: String {
         guard memory > 0 else { return "Unknown" }
@@ -174,6 +174,7 @@ final class ColimaRuntime: ObservableObject {
     @Published private(set) var containers: [Container] = []
     @Published private(set) var isLoading = true
     @Published private(set) var lastError: String?
+    @Published private(set) var operationError: String?
     @Published private var isChangingVM = false
     // Detection runs every refresh, so these log transitions, not every sighting.
     @Published private(set) var staleDiskLocks: [StaleDiskLock] = [] {
@@ -209,7 +210,9 @@ final class ColimaRuntime: ObservableObject {
     private var refreshTimer: Timer?
     private var transitioningContainers = Set<String>()
     private var isPolling = false
+    private var isColimaAvailable = false
     private var vmActionVersion = 0
+    private var operationGoal: RuntimeStatus?
 
     var hasRunningContainer: Bool {
         containers.contains { $0.state.isRunning }
@@ -219,12 +222,15 @@ final class ColimaRuntime: ObservableObject {
         vm.status.isTransitioning || containers.contains { $0.isTransitioning }
     }
 
+    var isChangingContainers: Bool { !transitioningContainers.isEmpty }
+
     var canStartVM: Bool {
         !isLoading && !isChangingVM && (profile == "default" ? vm.status.canAttemptStart : vm.status == .stopped)
     }
 
     var canStopVM: Bool {
-        !isLoading && !isChangingVM && vm.status.isRunning && transitioningContainers.isEmpty
+        !isLoading && !isChangingVM && isColimaAvailable && !isChangingContainers
+            && vm.status != .stopped && vm.status != .missing && !vm.status.isTransitioning
     }
 
     init(profile: String = "default", runner: @escaping Runner = { arguments, timeout, overrides in
@@ -267,7 +273,12 @@ final class ColimaRuntime: ObservableObject {
         refreshTimer = nil
     }
 
-    func refresh() {
+    func refresh(clearOperationError: Bool = false) {
+        // An in-flight action still needs its goal to report a start or stop that didn't take.
+        if clearOperationError && !isChangingVM {
+            operationError = nil
+            operationGoal = nil
+        }
         guard !isPolling, !isChangingVM else { return }
         isPolling = true
         Task {
@@ -280,6 +291,8 @@ final class ColimaRuntime: ObservableObject {
         guard canStartVM else { return }
         isChangingVM = true
         vmActionVersion += 1
+        operationError = nil
+        operationGoal = .running
         vm.status = .starting
 
         Task {
@@ -308,6 +321,8 @@ final class ColimaRuntime: ObservableObject {
         guard canStopVM else { return }
         isChangingVM = true
         vmActionVersion += 1
+        operationError = nil
+        operationGoal = .stopped
         vm.status = .stopping
         containers = containers.map { container in
             var updated = container
@@ -329,31 +344,52 @@ final class ColimaRuntime: ObservableObject {
     private func finishVMAction(error: String?) async {
         await refreshSnapshot(afterVMAction: true)
         isChangingVM = false
-        if let error { lastError = error }
+        if let error {
+            operationError = error
+        } else if let goal = operationGoal, vm.status != goal {
+            operationError = "\(goal == .running ? "Start" : "Stop") \(profile) not confirmed: VM is \(vm.status.displayName.lowercased())"
+        } else {
+            operationError = nil
+            operationGoal = nil
+        }
     }
 
     func clearStaleDiskLocks() {
-        guard !vm.status.isTransitioning, !staleDiskLocks.isEmpty else { return }
+        guard !isChangingVM, !vm.status.isTransitioning, !staleDiskLocks.isEmpty else { return }
+        isChangingVM = true
+        vmActionVersion += 1
+        operationError = nil
+        operationGoal = nil
 
         Task {
-            lastError = await unlockStaleDiskLocks()
-            await refreshSnapshot()
+            let error = await unlockStaleDiskLocks()
+            await finishVMAction(error: error)
         }
     }
 
     func stopOrphanedProcess(pid: pid_t) {
-        guard let orphan = orphanedProcesses.first(where: { $0.pid == pid }) else { return }
+        guard !isChangingVM, let orphan = orphanedProcesses.first(where: { $0.pid == pid }) else { return }
+        isChangingVM = true
+        vmActionVersion += 1
+        operationError = nil
+        operationGoal = nil
+
         Task {
-            lastError = await stopOrphanedProcesses([orphan])
-            await refreshSnapshot()
+            let error = await stopOrphanedProcesses([orphan])
+            await finishVMAction(error: error)
         }
     }
 
     func stopAllOrphanedProcesses() {
-        guard !orphanedProcesses.isEmpty else { return }
+        guard !isChangingVM, !orphanedProcesses.isEmpty else { return }
+        isChangingVM = true
+        vmActionVersion += 1
+        operationError = nil
+        operationGoal = nil
+
         Task {
-            lastError = await stopOrphanedProcesses(orphanedProcesses)
-            await refreshSnapshot()
+            let error = await stopOrphanedProcesses(orphanedProcesses)
+            await finishVMAction(error: error)
         }
     }
 
@@ -362,13 +398,14 @@ final class ColimaRuntime: ObservableObject {
               let container = containers.first(where: { $0.id == id || $0.shortID == id }),
               !container.isTransitioning, container.state.canStart else { return }
 
+        operationError = nil
         transitioningContainers.insert(container.id)
         updateContainerTransition(id: container.id, isTransitioning: true)
 
         Task {
             let result = await runDocker(["start", container.id])
             if result.exitCode != 0 {
-                lastError = cleanError(result.output)
+                operationError = cleanError(result.output) ?? "Docker exited \(result.exitCode)"
             }
             transitioningContainers.remove(container.id)
             await refreshSnapshot()
@@ -380,13 +417,14 @@ final class ColimaRuntime: ObservableObject {
               let container = containers.first(where: { $0.id == id || $0.shortID == id }),
               !container.isTransitioning, container.state.canStop else { return }
 
+        operationError = nil
         transitioningContainers.insert(container.id)
         updateContainerTransition(id: container.id, isTransitioning: true)
 
         Task {
             let result = await runDocker(["stop", container.id])
             if result.exitCode != 0 {
-                lastError = cleanError(result.output)
+                operationError = cleanError(result.output) ?? "Docker exited \(result.exitCode)"
             }
             transitioningContainers.remove(container.id)
             await refreshSnapshot()
@@ -406,12 +444,14 @@ final class ColimaRuntime: ObservableObject {
         let vmResult = await runCommand([colimaPath, "ls", "--json"])
         guard version == vmActionVersion else { return }
         guard vmResult.exitCode == 0 else {
+            isColimaAvailable = false
             vm = ColimaVM(profile: profile, status: .unknown("Colima unavailable"), runtime: nil, arch: "Unknown", cpus: 0, memory: 0, disk: 0)
             containers = []
             lastError = cleanError(vmResult.output)
             isLoading = false
             return
         }
+        isColimaAvailable = true
 
         if profile == "default" {
             let profiles = Self.parseOtherProfiles(vmResult.output)
@@ -419,6 +459,10 @@ final class ColimaRuntime: ObservableObject {
         }
         let parsedVM = Self.parseVM(vmResult.output, profile: profile)
         vm = parsedVM
+        if let goal = operationGoal, parsedVM.status == goal {
+            operationError = nil
+            operationGoal = nil
+        }
 
         guard parsedVM.status.isRunning else {
             containers = []
@@ -594,10 +638,11 @@ final class ColimaRuntime: ObservableObject {
                 continue
             }
 
+            let runtime = (json["runtime"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return ColimaVM(
                 profile: name,
                 status: parseRuntimeStatus(json["status"] as? String ?? ""),
-                runtime: json["runtime"] as? String,
+                runtime: runtime,
                 arch: json["arch"] as? String ?? "Unknown",
                 cpus: json["cpus"] as? Int ?? 0,
                 memory: parseUInt64(json["memory"]),
@@ -750,7 +795,7 @@ final class ColimaRuntime: ObservableObject {
     }
 
     private func runDocker(_ arguments: [String]) async -> CommandResult {
-        let socket = Self.colimaHome() + "/\(profile)/docker.sock"
+        let socket = paths.colimaHome + "/\(profile)/docker.sock"
         return await runCommand([dockerPath, "--host", "unix://\(socket)"] + arguments)
     }
 

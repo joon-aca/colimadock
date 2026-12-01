@@ -358,10 +358,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         requestMenuUpdate()
     }
 
-    private func addLocalProfile(_ profile: ColimaRuntime, to menu: NSMenu) {
+    func addLocalProfile(_ profile: ColimaRuntime, to menu: NSMenu) {
         addDisabledItem("\(profile.profile) VM", to: menu)
         if profile.isLoading {
             addDisabledItem("Loading…", to: menu)
+        } else if profile.vm.status.isTransitioning {
+            addDisabledItem(profile.vm.status.displayName, to: menu)
         } else if let error = profile.lastError {
             addDisabledItem(shortError(error), to: menu, detail: error)
         } else if !profile.vm.status.isRunning {
@@ -375,6 +377,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for container in profile.containers {
                 menu.addItem(menuItem(for: container, localProfile: localProfile))
             }
+        }
+        if let error = profile.operationError {
+            addDisabledItem("⚠︎ \(shortError(error))", to: menu, detail: error)
         }
         menu.addItem(localVMMenuItem(for: profile))
     }
@@ -493,15 +498,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addDisabledItem("Disk: \(runtime.vm.diskFormatted)", to: submenu)
 
         submenu.addItem(NSMenuItem.separator())
+        // A Broken default VM can do both: Stop to recover, or Start to retry in place.
         if runtime.canStopVM {
             addAction("Stop \(runtime.profile) VM", #selector(stopVM(_:)), to: submenu, representedBy: runtime)
-        } else if runtime.canStartVM {
+        }
+        if runtime.canStartVM {
             for lock in runtime.staleDiskLocks {
                 addDisabledItem("⚠︎ Leftover lock on disk \(lock.disk) will block starting", to: submenu)
             }
             addStartVMItems(to: submenu, for: runtime)
-        } else {
-            addDisabledItem(runtime.vm.status.displayName, to: submenu)
+        }
+        if !runtime.canStopVM && !runtime.canStartVM {
+            let status = runtime.isChangingContainers ? "Waiting for container action…" : runtime.vm.status.displayName
+            addDisabledItem(status, to: submenu)
         }
 
         let item = NSMenuItem(title: "VM Controls (\(runtime.profile))", action: nil, keyEquivalent: "")
@@ -613,8 +622,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func refreshStatus() {
-        runtime.refresh()
-        localProfiles.values.forEach { $0.refresh() }
+        runtime.refresh(clearOperationError: true)
+        localProfiles.values.forEach { $0.refresh(clearOperationError: true) }
         remotes.forEach { $0.refresh(withStats: true) }
     }
 
@@ -665,12 +674,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func addRemoteHost() { editConnection(nil) }
 
     @objc private func editRemoteHost(_ sender: NSMenuItem) {
-        guard let remote = sender.representedObject as? RemoteColima, !remote.isActing else { return }
+        guard let remote = sender.representedObject as? RemoteColima,
+              remotes.contains(where: { $0 === remote }), !remote.isActing else { return }
         editConnection(remote)
     }
 
     @objc private func forgetRemoteHost(_ sender: NSMenuItem) {
-        guard let remote = sender.representedObject as? RemoteColima, !remote.isActing else { return }
+        guard let remote = sender.representedObject as? RemoteColima,
+              remotes.contains(where: { $0 === remote }), !remote.isActing else { return }
         removeRemote(remote)
         if DockerPreference(remote.host) == dockerPreference { setDockerPreference(nil) }
         saveRemotes()
@@ -715,19 +726,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 continue
             }
             if existing?.host == host { break }
+            let index = existing.flatMap { target in remotes.firstIndex(where: { $0 === target }) }
             if let existing {
                 if DockerPreference(existing.host) == dockerPreference { setDockerPreference(DockerPreference(host)) }
                 removeRemote(existing)
             }
-            addRemote(host)
+            addRemote(host, at: index)
             saveRemotes()
             break
         }
     }
 
-    private func addRemote(_ host: RemoteHost) {
+    private func addRemote(_ host: RemoteHost, at index: Int? = nil) {
         let remote = RemoteColima(host: host)
-        remotes.append(remote)
+        if let index, index <= remotes.count {
+            remotes.insert(remote, at: index)
+        } else {
+            remotes.append(remote)
+        }
         remoteObservers[ObjectIdentifier(remote)] = remote.objectWillChange
             .merge(with: remote.tunnel.objectWillChange)
             .sink { [weak self] _ in self?.requestMenuUpdate() }

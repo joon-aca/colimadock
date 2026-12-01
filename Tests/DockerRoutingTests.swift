@@ -46,6 +46,17 @@ final class DockerRoutingTests: XCTestCase {
         XCTAssertTrue(calls.last?.environment["PATH"]?.hasPrefix("/App/DockerSSH:") == true)
     }
 
+    func testUserAtHostAliasBuildsValidSSHEndpointWithoutFallingBackToLocal() async throws {
+        let userHost = try XCTUnwrap(RemoteHost(name: "Sparky", alias: "worker@sparky-local", profile: "default"))
+        let engine = Engine([remoteStatus, ready])
+        let target = try await router(engine).resolve(userHost, mode: .automatic)
+        XCTAssertEqual(target, .init(endpoint: "ssh://worker@sparky-local/Remote%20Home/komodo-dev/docker.sock",
+                                     label: "Sparky", isRemote: true))
+        let calls = await engine.calls
+        XCTAssertEqual(calls.count, 2, "must not silently fall back to local Docker")
+        XCTAssertEqual(calls.first?.arguments.dropLast().last, "worker@sparky-local")
+    }
+
     func testSSHAndDockerFailuresBothFallBackToMatchingLocalProfile() async throws {
         for responses in [[sshOffline], [remoteStatus, dockerOffline]] {
             let engine = Engine(responses + [localStatus, ready])
