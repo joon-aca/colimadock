@@ -461,6 +461,21 @@ final class RemoteColimaTests: XCTestCase {
     }
 
     @MainActor
+    func testRemoteMenuShowsRunningVMWithNoContainers() async throws {
+        let host = try XCTUnwrap(RemoteHost(name: "Sparky", alias: "worker@sparky-local", profile: "komodo-dev"))
+        let ssh = SSH([profileList, customSocket, CommandResult(output: "", exitCode: 0)])
+        let remote = RemoteColima(host: host, runner: { args, _ in await ssh.run(args) })
+
+        remote.refresh()
+        try await waitFor { remote.state == .ready }
+
+        let menu = NSMenu()
+        AppDelegate().addRemoteSection(remote, to: menu)
+        XCTAssertNotNil(menu.item(withTitle: "komodo-dev VM"))
+        XCTAssertNotNil(menu.item(withTitle: "Running · No containers found"))
+    }
+
+    @MainActor
     func testRemoteMenuAndConfirmationAlertIdentifyHostAndProfile() async throws {
         let host = try XCTUnwrap(RemoteHost(name: "Sparky", alias: "worker@sparky-local", profile: "komodo-dev"))
         let stoppedList = CommandResult(output: #"{"name":"komodo-dev","status":"Stopped","cpus":6,"memory":10737418240}"#, exitCode: 0)

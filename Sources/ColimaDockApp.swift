@@ -372,7 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if !profile.vm.status.isRunning {
             addDisabledItem(profile.vm.status.displayName, to: menu)
         } else if profile.containers.isEmpty {
-            addDisabledItem("No containers found", to: menu)
+            addDisabledItem("Running · No containers found", to: menu)
         } else {
             let localProfile = profile === runtime ? nil : profile.profile
             for container in profile.containers {
@@ -393,7 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let title = remote.state.isFailure ? "⚠︎ \(remote.titleStatus)" : remote.titleStatus
             addDisabledItem(title, to: menu, detail: remote.error)
         } else if remote.containers.isEmpty {
-            addDisabledItem("No containers found", to: menu)
+            addDisabledItem("Running · No containers found", to: menu)
         } else {
             for container in remote.containers { menu.addItem(menuItem(for: container, remote: remote)) }
         }
