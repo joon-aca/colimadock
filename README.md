@@ -14,7 +14,7 @@ GitHub release builds are signed, notarized, and work on Apple Silicon and Intel
 
 Install [Colima](https://github.com/abiosoft/colima) and the Docker CLI on this Mac. Under **This Mac**, ColimaDock groups containers by their Colima Docker profile. Open a container’s submenu to see its status and published ports or to start or stop it. Running containers in the default profile also show CPU and memory snapshots.
 
-Use **VM Controls (default)** to start or stop the default Colima VM. If a stale Lima disk lock blocks startup, this menu offers to clear the lock. Use the Colima CLI to start or stop other VMs, and the Docker CLI to create containers, view logs, or open a shell.
+Use **VM Controls** under any local Colima profile to start or stop that VM. ColimaDock discovers the profiles from Colima and lists containers for profiles using Docker. Starting a named profile preserves its saved settings and keeps your current Docker context. **VM Controls (default)** can also clear stale Lima disk locks that block startup. Use the Docker CLI to create containers, view logs, or open a shell.
 
 ## Connect to another Mac
 

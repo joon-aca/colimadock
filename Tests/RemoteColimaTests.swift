@@ -571,14 +571,16 @@ final class RemoteColimaTests: XCTestCase {
     }
 
     @MainActor
-    func testDiscoversLocalDockerProfilesAlongsideDefault() {
+    func testDiscoversAllLocalProfilesAlongsideDefault() {
         let output = """
         {"name":"default","status":"Running","runtime":"docker"}
         {"name":"komodo-dev","status":"Running","runtime":"docker"}
         {"name":"other-docker","status":"Stopped","runtime":"docker"}
         {"name":"kubernetes","status":"Running","runtime":"containerd"}
+        {"name":"incus-vm","status":"Running","runtime":"incus"}
+        {"name":"old-profile","status":"Stopped"}
         """
-        XCTAssertEqual(ColimaRuntime.parseOtherDockerProfiles(output), ["komodo-dev", "other-docker"])
+        XCTAssertEqual(ColimaRuntime.parseOtherProfiles(output), ["incus-vm", "komodo-dev", "kubernetes", "old-profile", "other-docker"])
     }
 
     func testRunnerCapturesLargeOutputAndBoundsAnUnresponsiveCommand() async {

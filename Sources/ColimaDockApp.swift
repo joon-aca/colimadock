@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.requestMenuUpdate() }
             .store(in: &cancellables)
-        runtime.$otherDockerProfiles
+        runtime.$otherProfiles
             .sink { [weak self] in self?.syncLocalProfiles($0) }
             .store(in: &cancellables)
     }
@@ -142,7 +142,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         addSectionHeader("This Mac", to: menu)
         addLocalProfile(runtime, to: menu)
-        menu.addItem(defaultVMMenuItem())
         for profile in localProfiles.values.sorted(by: { $0.profile < $1.profile }) {
             menu.addItem(.separator())
             addLocalProfile(profile, to: menu)
@@ -224,17 +223,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Start always clears stale locks first (see ColimaRuntime.startVM); the label just says so.
-    private func addStartVMItems(to menu: NSMenu) {
+    private func addStartVMItems(to menu: NSMenu, for runtime: ColimaRuntime) {
         let hasStaleLocks = !runtime.staleDiskLocks.isEmpty
         let lockNoun = runtime.staleDiskLocks.count > 1 ? "Locks" : "Lock"
 
-        let startItem = NSMenuItem(
-            title: hasStaleLocks ? "Clear \(lockNoun) & Start default VM" : "Start default VM",
-            action: #selector(startVM),
-            keyEquivalent: ""
-        )
-        startItem.target = self
-        menu.addItem(startItem)
+        let startTitle = "Start \(runtime.profile) VM"
+        addAction(hasStaleLocks ? "Clear \(lockNoun) & \(startTitle)" : startTitle,
+                  #selector(startVM(_:)), to: menu, representedBy: runtime)
 
         if hasStaleLocks {
             let clearItem = NSMenuItem(title: "Clear \(lockNoun) Only", action: #selector(clearStaleDiskLocks), keyEquivalent: "")
@@ -371,6 +366,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addDisabledItem(shortError(error), to: menu, detail: error)
         } else if !profile.vm.status.isRunning {
             addDisabledItem(profile.vm.status.displayName, to: menu)
+        } else if let containerRuntime = profile.vm.runtime, !profile.vm.usesDocker {
+            addDisabledItem("Running · \(containerRuntime)", to: menu)
         } else if profile.containers.isEmpty {
             addDisabledItem("Running · No containers found", to: menu)
         } else {
@@ -379,6 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 menu.addItem(menuItem(for: container, localProfile: localProfile))
             }
         }
+        menu.addItem(localVMMenuItem(for: profile))
     }
 
     /// A remote's VM and containers at the top level, as `addLocalProfile` shows a local one,
@@ -483,11 +481,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func defaultVMMenuItem() -> NSMenuItem {
+    func localVMMenuItem(for runtime: ColimaRuntime) -> NSMenuItem {
         let submenu = NSMenu()
         submenu.autoenablesItems = false
 
-        addDisabledItem("Profile: default", to: submenu)
+        addDisabledItem("Profile: \(runtime.profile)", to: submenu)
         addDisabledItem("Status: \(runtime.vm.status.displayName)", to: submenu)
         addDisabledItem("Arch: \(runtime.vm.arch)", to: submenu)
         addDisabledItem("CPUs: \(runtime.vm.cpus)", to: submenu)
@@ -495,20 +493,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addDisabledItem("Disk: \(runtime.vm.diskFormatted)", to: submenu)
 
         submenu.addItem(NSMenuItem.separator())
-        if runtime.isLoading || runtime.vm.status.isTransitioning {
-            addDisabledItem(runtime.vm.status.displayName, to: submenu)
-        } else if runtime.vm.status.isRunning {
-            let stopItem = NSMenuItem(title: "Stop default VM", action: #selector(stopVM), keyEquivalent: "")
-            stopItem.target = self
-            submenu.addItem(stopItem)
-        } else {
+        if runtime.canStopVM {
+            addAction("Stop \(runtime.profile) VM", #selector(stopVM(_:)), to: submenu, representedBy: runtime)
+        } else if runtime.canStartVM {
             for lock in runtime.staleDiskLocks {
                 addDisabledItem("⚠︎ Leftover lock on disk \(lock.disk) will block starting", to: submenu)
             }
-            addStartVMItems(to: submenu)
+            addStartVMItems(to: submenu, for: runtime)
+        } else {
+            addDisabledItem(runtime.vm.status.displayName, to: submenu)
         }
 
-        let item = NSMenuItem(title: "VM Controls (default)", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: "VM Controls (\(runtime.profile))", action: nil, keyEquivalent: "")
         item.submenu = submenu
         return item
     }
@@ -563,12 +559,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return firstLine
     }
 
-    @objc private func startVM() {
-        runtime.startVM()
+    private func localVMTarget(_ sender: NSMenuItem) -> ColimaRuntime? {
+        guard let target = sender.representedObject as? ColimaRuntime,
+              target === runtime || target === localProfiles[target.profile] else { return nil }
+        return target
     }
 
-    @objc private func stopVM() {
-        runtime.stopVM()
+    @objc private func startVM(_ sender: NSMenuItem) {
+        localVMTarget(sender)?.startVM()
+    }
+
+    @objc private func stopVM(_ sender: NSMenuItem) {
+        localVMTarget(sender)?.stopVM()
     }
 
     @objc private func clearStaleDiskLocks() {
