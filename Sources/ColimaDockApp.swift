@@ -358,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         requestMenuUpdate()
     }
 
-    private func addLocalProfile(_ profile: ColimaRuntime, to menu: NSMenu) {
+    func addLocalProfile(_ profile: ColimaRuntime, to menu: NSMenu) {
         addDisabledItem("\(profile.profile) VM", to: menu)
         if profile.isLoading {
             addDisabledItem("Loading…", to: menu)
@@ -375,6 +375,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for container in profile.containers {
                 menu.addItem(menuItem(for: container, localProfile: localProfile))
             }
+        }
+        if let error = profile.operationError {
+            addDisabledItem("⚠︎ \(shortError(error))", to: menu, detail: error)
         }
         menu.addItem(localVMMenuItem(for: profile))
     }
@@ -493,14 +496,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addDisabledItem("Disk: \(runtime.vm.diskFormatted)", to: submenu)
 
         submenu.addItem(NSMenuItem.separator())
+        // A Broken default VM can do both: Stop to recover, or Start to retry in place.
         if runtime.canStopVM {
             addAction("Stop \(runtime.profile) VM", #selector(stopVM(_:)), to: submenu, representedBy: runtime)
-        } else if runtime.canStartVM {
+        }
+        if runtime.canStartVM {
             for lock in runtime.staleDiskLocks {
                 addDisabledItem("⚠︎ Leftover lock on disk \(lock.disk) will block starting", to: submenu)
             }
             addStartVMItems(to: submenu, for: runtime)
-        } else {
+        }
+        if !runtime.canStopVM && !runtime.canStartVM {
             addDisabledItem(runtime.vm.status.displayName, to: submenu)
         }
 
@@ -613,8 +619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func refreshStatus() {
-        runtime.refresh()
-        localProfiles.values.forEach { $0.refresh() }
+        runtime.refresh(clearOperationError: true)
+        localProfiles.values.forEach { $0.refresh(clearOperationError: true) }
         remotes.forEach { $0.refresh(withStats: true) }
     }
 
