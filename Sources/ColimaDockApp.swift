@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import ServiceManagement
 
 // Plain AppKit, no SwiftUI `App`: a SwiftUI app whose only scene is `Settings`
 // opens an empty Settings window at every launch.
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var statusItem: NSStatusItem!
+    private weak var settingsMenu: NSMenu?
     private var runtime: ColimaRuntime!
     private var cancellables = Set<AnyCancellable>()
     private var localProfiles: [String: ColimaRuntime] = [:]
@@ -164,6 +166,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(refreshItem)
 
         menu.addItem(NSMenuItem.separator())
+        let settingsItem = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
+        let settings = NSMenu()
+        settings.autoenablesItems = false
+        settings.delegate = self
+        addAction("Open at Login", #selector(toggleOpenAtLogin), to: settings)
+        addAction("Approve in System Settings…", #selector(openLoginItemsSettings), to: settings)
+        updateOpenAtLoginItems(in: settings)
+        settingsItem.submenu = settings
+        settingsMenu = settings
+        menu.addItem(settingsItem)
         addAction("About ColimaDock", #selector(showAboutPanel), to: menu)
         let quitItem = NSMenuItem(title: "Quit ColimaDock", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
@@ -174,7 +186,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opening the menu is the moment to catch remotes up; see `RemoteColima.menuWillOpen`.
     func menuWillOpen(_ menu: NSMenu) {
+        guard menu !== settingsMenu else { return }
         remotes.forEach { $0.menuWillOpen() }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === settingsMenu else { return }
+        updateOpenAtLoginItems(in: menu)
+    }
+
+    /// Shows Open at Login as macOS reports it right now. Runs when the menu is built (it is
+    /// rebuilt on every refresh) and again as Settings opens, so a change made in System
+    /// Settings shows here too.
+    private func updateOpenAtLoginItems(in menu: NSMenu) {
+        guard let toggle = menu.items.first(where: { $0.action == #selector(toggleOpenAtLogin) }),
+              let approval = menu.items.first(where: { $0.action == #selector(openLoginItemsSettings) }) else { return }
+        let status = SMAppService.mainApp.status
+        switch status {
+        case .enabled: toggle.state = .on
+        case .requiresApproval: toggle.state = .mixed
+        default: toggle.state = .off
+        }
+        approval.isHidden = status != .requiresApproval
+    }
+
+    @objc private func toggleOpenAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled, .requiresApproval:
+                try service.unregister()
+            default:
+                // Includes .notFound, which macOS also reports for an app it has never registered.
+                try service.register()
+            }
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "Couldn’t change Open at Login"
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
+    @objc private func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
     private func dockerCommandsMenuItem() -> NSMenuItem {

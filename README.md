@@ -1,84 +1,63 @@
 # ColimaDock
 
-ColimaDock is a macOS menu bar app for Docker containers running in Colima. See which containers are running, start and stop them, and check resource usage on this Mac or another Mac over SSH. ColimaDock can also make remote container services available on your own `localhost`.
+A macOS menu bar app for Docker containers running in [Colima](https://github.com/abiosoft/colima), on this Mac or on other Macs over SSH. It's a [beerbellypig](https://beerbellypig.com/colimadock) app.
 
-## Install
+- **Using ColimaDock?** Read the [user guide](docs/guide.md). Downloads, release notes and issues live at [beerbellypig/colimadock](https://github.com/beerbellypig/colimadock).
+- **Working on it?** Read on. This repository holds the source.
 
-1. On macOS 13 or later, download the latest `ColimaDock-x.y.z.zip` from [GitHub Releases](https://github.com/joon-aca/colimadock/releases).
-2. Unzip the download, move **ColimaDock.app** to **Applications**, and open it.
-3. Click the shipping box icon in the menu bar. In version 0.4.1 or later, choose **About ColimaDock** for the installed version and quick-start help.
+## How it works
 
-GitHub release builds are signed, notarized, and work on Apple Silicon and Intel Macs.
+ColimaDock is a plain AppKit app (`LSUIElement`, no Dock icon) built with SwiftPM. It has no daemon or helper. It runs the same command-line tools you would, and it reads their JSON output.
 
-## Manage containers on this Mac
+**This Mac.** Each Colima profile gets a `ColimaRuntime` that polls `colima ls --json` and that profile's Docker socket, every 5 seconds for `default` and every 15 for the others. `limactl` finds Lima disks still locked by a VM that's no longer running, and `ProcessTable` finds Lima and Colima processes left behind when their pid files are gone. The menu offers to clear both. Processes are identified by pid *and* start time, so a recycled pid is never signalled.
 
-Install [Colima](https://github.com/abiosoft/colima) and the Docker CLI on this Mac. Under **This Mac**, ColimaDock groups containers by their Colima Docker profile. Open a container’s submenu to see its status and published ports or to start or stop it. Running containers in the default profile also show CPU and memory snapshots.
+**Remote Macs.** `RemoteColima` runs `colima` and `docker` on the remote host through `/usr/bin/ssh` with `BatchMode=yes` and `StrictHostKeyChecking=yes`. That means no prompts, no unknown host keys, and no proxy jumps. Interactive logins belong in Terminal. A healthy remote is checked every 20 seconds. After a failure, the next checks come after 30, 60 and 120 seconds. Opening the menu re-checks any remote whose last check was more than 10 seconds ago.
 
-Use **VM Controls** under any local Colima profile to start or stop that VM. ColimaDock discovers the profiles from Colima and lists containers for profiles using Docker. Starting a named profile preserves its saved settings and keeps your current Docker context. **VM Controls (default)** can also clear stale Lima disk locks that block startup. Use the Docker CLI to create containers, view logs, or open a shell.
+**Port forwarding.** `RemoteTunnel` keeps one SSH control master per remote, under `/tmp/ColimaDock-*`. It adds and removes `-L` forwards bound to `127.0.0.1` as remote containers publish ports. At launch, ColimaDock stops masters left behind by an earlier instance that was killed or crashed.
 
-## Connect to another Mac
+**Docker commands.** `ColimaDock docker -- <args>` runs the Docker CLI against the preferred remote (`docker --host ssh://…`), or against the same profile on this Mac if the remote is down. Docker's SSH helper looks up `ssh` on `PATH`, so the app bundles a small shim in `Contents/Resources/DockerSSH/ssh` that keeps stdin open for `docker dial-stdio`.
 
-The remote Mac needs SSH access, Colima, and the Docker CLI. Start and Restart require a Colima version that supports the `--activate` and `--save-config` flags on `colima start`. Connect as the account that owns the Colima profile, and start that profile with the Docker runtime. ColimaDock uses direct SSH over a reachable network, such as a LAN or private VPN, with a trusted host key and authentication that works without an interactive prompt.
+**State.** Saved remotes (`remoteColimaHosts.v1`) and the Docker routing preference (`preferredDockerHost.v1`) are kept in `UserDefaults` under `com.beerbellypig.ColimaDock`. Open at Login uses `SMAppService.mainApp`, and its status always comes from macOS, never a stored copy.
 
-1. On this Mac, save the remote host and account under one name by adding an entry to `~/.ssh/config`. Replace the values below with your own.
+## Layout
 
-   ```sshconfig
-   Host build-mac
-       HostName build-mac.local
-       User dev
-   ```
-
-2. Run `ssh build-mac` in Terminal once. Verify the host’s fingerprint before trusting it, and set up key-based authentication if needed. Confirm that the login works without prompting.
-
-   ```sh
-   ssh -o BatchMode=yes -o StrictHostKeyChecking=yes build-mac true
-   ```
-
-3. In ColimaDock, choose **Add Remote Colima…**. If there’s a **Server** picker, select **Custom server**. Enter a display **Name**, the **SSH host**, and the **Colima profile**. For example, use `Build Mac`, `build-mac`, and `default`. The menu also accepts a hostname or `user@host`.
-4. Choose **Save**. The connection gets its own menu section and is restored when you reopen ColimaDock. You can add one connection per host and profile combination.
-
-Open a container in the remote section to start or stop it on that host. When a saved profile is stopped, choose **Start `<profile>` VM** in the section or under **Connection Controls** to start it and wait for Docker to respond. For a running profile—including when Docker stops answering—use **Restart `<profile>` VM…** or **Stop `<profile>` VM…** under **Connection Controls** (or **Restart `<profile>` VM…** directly in the section when Docker is unavailable). Stopping a profile closes its active port forwards on this Mac and leaves it stopped until you start it again. **Connection Controls** also shows SSH, VM, and forwarding details and lets you edit or forget the connection.
-
-ColimaDock checks healthy connections about every 20 seconds. Opening the menu requests a fresh check and CPU and memory snapshots if the previous check was at least 10 seconds ago. Choose **Refresh** (⌘R) to request a check and stats for every remote. Reopen the menu to see the results. The **Stats from** timestamp shows when the sample was taken.
-
-### Remote Mac setup and recovery limits
-
-- **Reboot and login.** A per-user `LaunchAgent` in `~/Library/LaunchAgents` starts Colima only after that macOS account signs in, not while the Mac sits at the pre-login window. Use `RunAtLoad` without `KeepAlive` if you want a profile stopped from ColimaDock to stay stopped; a `KeepAlive` agent restarts a stopped foreground VM until unloaded with `launchctl bootout`. See Apple's [launchd guide](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html).
-- **Power and sleep.** The remote Mac must be awake and reachable over SSH. Keep it on power and prevent automatic sleeping when the display is off in [Mac sleep settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac). Closing a Mac laptop's lid puts it to sleep unless it meets Apple's [closed-display requirements](https://support.apple.com/en-us/102501).
-- **FileVault.** After a restart on a FileVault-enabled Mac, unlock the disk and sign in as the Colima user before normal SSH and Colima operations resume. Apple silicon Macs with macOS 26 or later support remote FileVault unlock over SSH when Remote Login is enabled and a network connection is available; treat unlock as a separate operator step before ColimaDock reconnects. See [Apple Platform Security](https://support.apple.com/en-mide/guide/security-pdf/sec8447f5049/1/web/1).
-
-## Access remote services on localhost
-
-While ColimaDock is running and the remote profile is online, it forwards TCP ports published by running remote containers to the same ports on this Mac. For example, if a web app publishes port `8080` on the remote Mac, open `http://localhost:8080` on this Mac. The forward follows the container and profile as they start and stop.
-
-Use **Connection Controls → Edit Connection… → Extra forwards** to use a different local port or reach a service on the remote host’s loopback address. For example, `18080:8080` maps local port `18080` to remote port `8080`. Separate multiple mappings with commas. Local ports in this field must be between 1024 and 65535. An extra forward takes precedence over automatic forwarding on the same local port. Extra forwards can keep serving traffic over SSH while Docker is unavailable. ColimaDock closes them when it confirms that the profile is stopped and restores them when it sees the profile running again.
-
-If a local port is already taken, **Connection Controls** shows it as **in use on this Mac**. ColimaDock retries on subsequent checks. Forwards are bound to this Mac’s loopback interface and close when you quit ColimaDock.
-
-## Run Docker commands in Terminal
-
-With Docker CLI installed on this Mac, open **Docker Commands** in ColimaDock, choose a saved remote, and select **Copy Docker Command Prefix**. Paste the prefix into Terminal and append a command such as `ps`. For an app in **Applications**, the result looks like this:
-
-```sh
-/Applications/ColimaDock.app/Contents/MacOS/ColimaDock docker -- ps
-```
-
-The launcher checks Docker on the preferred remote first. If that engine is unavailable, it tries a running Colima profile with the same name on this Mac. It prints the chosen target and runs the command once.
-
-In ColimaDock 0.4.1, use an SSH alias with a `User` entry in `~/.ssh/config` to route Docker commands through a specific SSH account.
-
-Pass these options after `docker` in the ColimaDock command:
-
-| Arguments | What they do |
+| Path | What's there |
 | --- | --- |
-| `--target` | Print the target ColimaDock would choose. |
-| `--remote -- ps` | Run `ps` on the preferred remote only. |
-| `--local -- ps` | Run `ps` on the matching local profile only. |
+| `Sources/ColimaDockApp.swift` | App delegate, the status item, the menu, Open at Login |
+| `Sources/ColimaRuntime.swift` | Local Colima profiles: polling, VM and container actions, stale disk locks |
+| `Sources/RemoteColima.swift` | Remote profiles over SSH: status, containers, stats, VM lifecycle |
+| `Sources/RemoteTunnel.swift` | Per-remote SSH control master and port forwards; leftover cleanup |
+| `Sources/DockerCommand.swift`, `DockerRouting.swift` | The `ColimaDock docker` launcher and target choice |
+| `Sources/OrphanedProcesses.swift`, `ProcessTable.swift` | Untracked Lima/Colima processes, and stopping them safely |
+| `Sources/AboutPanel.swift`, `RemoteConnectionForm.swift` | About panel; Add/Edit Remote Colima form |
+| `Tests/` | XCTest suites; run in debug *and* release |
+| `Scripts/` | Signing, install, release, icon drawing, the Docker SSH shim |
+| `docs/guide.md` | The user guide |
+| `docs/sparky.md` | Notes for one specific remote setup; not user documentation |
 
-Use a single target for a series of commands that need the same containers or volumes. Containers and volumes stay on the engine where you create them, and remote bind mounts refer to paths on the remote host.
+## Build and run
 
-## Build from source
+You need macOS 13 or later and the Swift toolchain from Xcode or the Command Line Tools. Run `make` on its own to list the targets.
 
-On a Mac with the Swift toolchain and Xcode command-line tools, run `make app` to test and build `ColimaDock.app` for this Mac. Run `make test` to run just the debug and release tests. Use `make run` to build and launch the app, replacing any running ColimaDock instance.
+| Command | What it does |
+| --- | --- |
+| `make run` | Test, build for this Mac, and launch, replacing a running ColimaDock |
+| `make install` | Test, build, sign with Developer ID, replace `/Applications/ColimaDock.app`, and relaunch |
+| `make test` | Debug and release test runs. A release-only miscompile once slipped past the debug tests |
+| `make release VERSION=x.y.z` | Universal build, sign, notarize, tag, and publish a release on this repository |
+| `make bless VERSION=x.y.z` | Copy that release and the user guide to `beerbellypig/colimadock` |
 
-For maintainers, `make release VERSION=x.y.z` builds a universal app, signs it with Developer ID, notarizes it, and publishes a tagged GitHub release. The script requires a clean, up-to-date `master`, a matching [changelog](CHANGELOG.md) entry, a Developer ID signing identity, a configured `notarytool` keychain profile, and an authenticated GitHub CLI.
+Use `make install` instead of `make run` to test anything that depends on where the app lives or how it's signed, such as Open at Login.
+
+## Releases
+
+Development happens on this repository's `master`. Versions are annotated tags (`vX.Y.Z`) on the master commit. Feature work merges with `--no-ff`, and the tag goes on the merge commit. Try changes with `make install`. Each published build gets a new version, so a fix after 1.0.0 is 1.0.1.
+
+Shipping takes two steps:
+
+1. `make release VERSION=x.y.z` builds a universal app, signs it with the Africa Code Academy Inc. Developer ID (team `99Q9DDS92L`), notarizes it, tags it, and publishes a GitHub release on this repository. It refuses to run without a clean, up-to-date `master`, a matching [changelog](CHANGELOG.md) entry, a single Developer ID identity (or `SIGN_IDENTITY`), the `aca-notary` notarytool keychain profile, and an authenticated `gh`.
+2. `make bless VERSION=x.y.z` publishes that version to users. It downloads the release, checks its checksum, version, and notarization, and republishes it on [beerbellypig/colimadock](https://github.com/beerbellypig/colimadock) as the latest release. The repository's `README.md` becomes `docs/guide.md` as of that tag, and its `LICENSE` is that tag's MIT license with beerbellypig software as the copyright holder. It is safe to re-run.
+
+## License
+
+[MIT](LICENSE)
