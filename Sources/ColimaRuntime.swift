@@ -47,7 +47,7 @@ struct ColimaVM: Equatable {
     let memory: UInt64
     let disk: UInt64
 
-    var usesDocker: Bool { runtime == nil || runtime == "docker" }
+    var usesDocker: Bool { runtime == nil || runtime == "docker" || runtime == "docker+k3s" }
 
     var memoryFormatted: String {
         guard memory > 0 else { return "Unknown" }

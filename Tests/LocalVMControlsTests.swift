@@ -116,6 +116,19 @@ final class LocalVMControlsTests: XCTestCase {
     }
 
     @MainActor
+    func testDockerWithKubernetesShowsContainerInventory() async throws {
+        let fixture = ColimaFixture(profile: "kube-docker", containerRuntime: "docker+k3s")
+        await fixture.setContainersOutput(#"{"ID":"abc123456789","Names":"web","State":"running","Status":"Up"}"#)
+        let runtime = ColimaRuntime(profile: "kube-docker", runner: { command, _, _ in await fixture.run(command) })
+        defer { runtime.stopRefreshing() }
+        try await waitFor { !runtime.isLoading }
+
+        let section = NSMenu()
+        AppDelegate().addLocalProfile(runtime, to: section)
+        XCTAssertNotNil(section.item(withTitle: "● web"))
+    }
+
+    @MainActor
     func testBrokenNamedProfileAllowsStopRecoveryWhileColimaUnavailableDoesNot() async throws {
         let fixture = ColimaFixture(profile: "komodo-dev", containerRuntime: "docker", status: "Broken")
         let runtime = ColimaRuntime(profile: "komodo-dev", runner: { command, _, _ in await fixture.run(command) })
