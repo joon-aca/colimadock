@@ -204,7 +204,7 @@ final class ColimaRuntime: ObservableObject {
     private let limactlPath: String
     private let paths: OrphanedProcessScanner.Paths
     private let runner: Runner
-    private let logger = Logger(subsystem: "dev.joon.ColimaDock", category: "cleanup")
+    private let logger = Logger.cleanup
     /// The last limactl query failure logged, so a persistent failure is logged once.
     private var loggedQueryFailure: String?
     private var refreshTimer: Timer?

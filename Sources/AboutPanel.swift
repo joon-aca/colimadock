@@ -16,7 +16,7 @@ final class AboutPanel: NSPanel {
 }
 
 private struct AboutContent: View {
-    private let guideURL = URL(string: "https://github.com/joon-aca/colimadock#readme")!
+    private let guideURL = URL(string: "https://beerbellypig.com/colimadock")!
 
     private var versionLabel: String? {
         guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {

@@ -301,7 +301,7 @@ extension RemoteTunnel {
     /// running ColimaDock are left alone, and so is a directory too new to have its master yet
     /// unless it was the master just stopped here.
     nonisolated static func stopLeftovers() async {
-        let logger = Logger(subsystem: "dev.joon.ColimaDock", category: "cleanup")
+        let logger = Logger.cleanup
         var inUse = Set<String>()
         var freed = Set<String>()
         for info in ProcessTable.ownProcesses() where ProcessTable.command(of: info) == "ssh" {
